@@ -1,0 +1,454 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Ứng dụng tìm gia sư - Prototype (HTML)</title>
+  <style>
+    /* Simple clean styling */
+    :root { --accent:#2563eb; --muted:#666; --card:#fff; --bg:#f6f8fb; }
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; background:var(--bg); margin:0; color:#111; }
+    .container { max-width:1000px; margin:20px auto; padding:18px; }
+    header { display:flex; align-items:center; gap:12px; margin-bottom:16px; }
+    header h1 { margin:0; font-size:20px; color:var(--accent); }
+    nav button { margin-right:6px; padding:6px 10px; border-radius:6px; border:1px solid #ddd; background:#fff; cursor:pointer; }
+    nav button.active { background:var(--accent); color:#fff; border-color:var(--accent); }
+    .card { background:var(--card); border-radius:8px; padding:12px; box-shadow:0 1px 3px rgba(0,0,0,0.05); margin-bottom:12px; }
+    .grid { display:grid; grid-template-columns: repeat(auto-fit,minmax(260px,1fr)); gap:12px; }
+    input, select, textarea { padding:8px; border:1px solid #ddd; border-radius:6px; width:100%; box-sizing:border-box; }
+    button.primary { background:var(--accent); color:white; border:none; padding:8px 12px; border-radius:6px; cursor:pointer; }
+    ul.list { list-style:none; padding:0; margin:0; }
+    ul.list li { padding:8px; border-bottom:1px dashed #eee; }
+    .muted { color:var(--muted); font-size:13px; }
+    .small { font-size:13px; color:#333; }
+    .row { display:flex; gap:8px; align-items:center; }
+    .right { text-align:right; }
+    footer { margin-top:18px; font-size:13px; color:var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Ứng dụng tìm gia sư — Prototype (HTML)</h1>
+      <nav id="nav">
+        <button data-view="home" class="active">Home</button>
+        <button data-view="search">Tìm gia sư</button>
+        <button data-view="student">Sinh viên</button>
+        <button data-view="tutor">Gia sư</button>
+        <button data-view="admin">Admin</button>
+      </nav>
+    </header>
+
+    <!-- Main content -->
+    <main id="main"></main>
+
+    <footer class="muted">
+      Prototype dùng localStorage làm DB. Không dùng authentication — chỉ để thử tính năng & demo.
+    </footer>
+  </div>
+
+<script>
+/* ============================
+   Data layer: seed + helpers
+   ============================ */
+(function(){
+  // Seed once
+  if(!localStorage.getItem('tf_seeded_v1')) {
+    const MonHoc = [
+      { MaMon:1, TenMon:'Toán' },
+      { MaMon:2, TenMon:'Lý' },
+      { MaMon:3, TenMon:'Hóa' },
+      { MaMon:4, TenMon:'Lập trình C#' },
+      { MaMon:5, TenMon:'Cơ sở dữ liệu' }
+    ];
+    const GiaSu = [
+      { MaGiaSu:1, HoTen:'Nguyễn Văn A', Email:'gsa@example.com', SoDienThoai:'0900000001', TrinhDo:'Đại học', TieuSu:'Gia sư nhiều kinh nghiệm', TrangThai:1 },
+      { MaGiaSu:2, HoTen:'Lê Thị B', Email:'gsb@example.com', SoDienThoai:'0900000002', TrinhDo:'Thạc sĩ', TieuSu:'Chuyên Toán', TrangThai:1 }
+    ];
+    const GiaSu_MonHoc = [
+      { MaGiaSu:1, MaMon:1, HocPhi:150000 },
+      { MaGiaSu:1, MaMon:4, HocPhi:200000 },
+      { MaGiaSu:2, MaMon:1, HocPhi:180000 },
+      { MaGiaSu:2, MaMon:2, HocPhi:180000 }
+    ];
+    const SinhVien = [
+      { MaSinhVien:1, HoTen:'Sinh Viên 1', Email:'sv1@example.com', SoDienThoai:'0911111111', TrangThai:1 }
+    ];
+    localStorage.setItem('MonHoc', JSON.stringify(MonHoc));
+    localStorage.setItem('GiaSu', JSON.stringify(GiaSu));
+    localStorage.setItem('GiaSu_MonHoc', JSON.stringify(GiaSu_MonHoc));
+    localStorage.setItem('SinhVien', JSON.stringify(SinhVien));
+    localStorage.setItem('YeuCauHoc', JSON.stringify([]));
+    localStorage.setItem('LichHoc', JSON.stringify([]));
+    localStorage.setItem('DanhGia', JSON.stringify([]));
+    localStorage.setItem('ThanhToan', JSON.stringify([]));
+    localStorage.setItem('tf_seeded_v1', '1');
+  }
+
+  // Simple id generator
+  window.tfNextId = function(key){
+    const k = 'tf_id_'+key;
+    const raw = parseInt(localStorage.getItem(k) || '1', 10);
+    localStorage.setItem(k, String(raw + 1));
+    return raw;
+  };
+
+  // Data getters/setters
+  window.tfDB = {
+    get: (name) => JSON.parse(localStorage.getItem(name) || '[]'),
+    set: (name, val) => localStorage.setItem(name, JSON.stringify(val))
+  };
+})();
+
+/* ============================
+   UI rendering & actions
+   ============================ */
+
+const main = document.getElementById('main');
+const nav = document.getElementById('nav');
+
+nav.addEventListener('click', e=>{
+  if(e.target.dataset && e.target.dataset.view){
+    setView(e.target.dataset.view);
+  }
+});
+
+function setView(v){
+  // update nav active
+  [...nav.querySelectorAll('button')].forEach(b => b.classList.toggle('active', b.dataset.view === v));
+  // render view
+  if(v === 'home') renderHome();
+  else if(v === 'search') renderSearch();
+  else if(v === 'student') renderStudent();
+  else if(v === 'tutor') renderTutor();
+  else if(v === 'admin') renderAdmin();
+  window.scrollTo(0,0);
+}
+
+/* ----- Home ----- */
+function renderHome(){
+  main.innerHTML = `
+    <section class="card">
+      <h2>Chào mừng</h2>
+      <p class="small">Ứng dụng mẫu theo đồ án: Hệ thống hỗ trợ tìm gia sư theo môn học. Bạn có thể thử các chức năng:</p>
+      <ul>
+        <li>Tìm gia sư theo môn, gửi yêu cầu học</li>
+        <li>Sinh viên quản lý yêu cầu</li>
+        <li>Gia sư thêm môn/lịch, chấp nhận yêu cầu</li>
+        <li>Admin xem dữ liệu tổng quan</li>
+      </ul>
+      <div class="muted">Gợi ý chạy: mở "Tìm gia sư", chọn gia sư rồi "Gửi yêu cầu", sau đó vào phần "Gia sư" để duyệt yêu cầu.</div>
+    </section>
+  `;
+}
+
+/* ----- Search Tutors ----- */
+function renderSearch(){
+  const MonHoc = tfDB.get('MonHoc');
+  main.innerHTML = `
+    <section class="card">
+      <h2>Tìm gia sư</h2>
+      <div style="display:flex; gap:8px; margin-bottom:8px;">
+        <input id="q" placeholder="Tìm theo tên, chuyên môn, môn..." />
+        <select id="selMon"><option value="">-- Chọn môn --</option>
+          ${MonHoc.map(m=>`<option value="${m.MaMon}">${m.TenMon}</option>`).join('')}
+        </select>
+        <button id="btnSearch" class="primary">Tìm</button>
+      </div>
+      <div id="searchResults"></div>
+    </section>
+  `;
+  document.getElementById('btnSearch').addEventListener('click', doSearch);
+  document.getElementById('q').addEventListener('keydown', (e)=>{ if(e.key==='Enter') doSearch(); });
+  doSearch(); // initial
+}
+
+function doSearch(){
+  const q = document.getElementById('q').value.trim().toLowerCase();
+  const selMon = document.getElementById('selMon').value;
+  const GiaSu = tfDB.get('GiaSu');
+  const GS_M = tfDB.get('GiaSu_MonHoc');
+  const MonHoc = tfDB.get('MonHoc');
+
+  // Build a list of tutors with subject info
+  const list = GS_M
+    .filter(gm => !selMon || String(gm.MaMon) === String(selMon))
+    .map(gm => {
+      const g = GiaSu.find(x=>x.MaGiaSu===gm.MaGiaSu) || {};
+      const m = MonHoc.find(x=>x.MaMon===gm.MaMon) || {};
+      return { ...g, MaMon: gm.MaMon, TenMon: m.TenMon, HocPhi: gm.HocPhi };
+    })
+    .filter(item => {
+      if(!q) return true;
+      const hay = (item.HoTen || '') + ' ' + (item.TieuSu || '') + ' ' + (item.TenMon || '');
+      return hay.toLowerCase().includes(q);
+    });
+
+  const out = list.length ? list.map(r => `
+    <div class="card" style="margin-bottom:10px;">
+      <div class="row" style="justify-content:space-between;">
+        <div>
+          <strong>${r.HoTen}</strong> — <span class="muted">${r.TrinhDo || ''}</span>
+          <div class="small">${r.TieuSu || ''}</div>
+          <div class="muted">Môn: ${r.TenMon} — Học phí: ${r.HocPhi?.toLocaleString?.()||r.HocPhi} VND</div>
+        </div>
+        <div class="right">
+          <button class="primary" data-action="send" data-gs="${r.MaGiaSu}" data-mon="${r.MaMon}">Gửi yêu cầu</button>
+        </div>
+      </div>
+    </div>
+  `).join('') : '<div class="muted">Không có kết quả.</div>';
+
+  document.getElementById('searchResults').innerHTML = out;
+  document.querySelectorAll('#searchResults [data-action="send"]').forEach(btn=>{
+    btn.addEventListener('click', e=>{
+      const MaGiaSu = parseInt(e.target.dataset.gs,10);
+      const MaMon = parseInt(e.target.dataset.mon,10);
+      // create a request automatically with sample student
+      const SinhVien = tfDB.get('SinhVien');
+      const MaSinhVien = (SinhVien[0] && SinhVien[0].MaSinhVien) || 1;
+      const yc = tfNextId('YeuCau');
+      const arr = tfDB.get('YeuCauHoc');
+      arr.push({
+        MaYeuCau: yc,
+        MaSinhVien, MaGiaSu, MaMon,
+        NgayYeuCau: (new Date()).toISOString().split('T')[0],
+        GhiChu: '',
+        TrangThai: 'cho_duyet'
+      });
+      tfDB.set('YeuCauHoc', arr);
+      alert('Yêu cầu đã gửi (mẫu). Vào phần "Sinh viên" để quản lý yêu cầu.');
+      setView('student');
+    });
+  });
+}
+
+/* ----- Student ----- */
+function renderStudent(){
+  main.innerHTML = `
+    <section class="card">
+      <h2>Sinh viên - Gửi yêu cầu</h2>
+      <div style="display:grid; gap:8px;">
+        <label>Chọn gia sư (tùy chọn): <select id="sv_gs"><option value="">-- (không chọn) --</option></select></label>
+        <label>Chọn môn: <select id="sv_mon"></select></label>
+        <label>Ghi chú: <textarea id="sv_note" rows="3"></textarea></label>
+        <div><button id="sv_send" class="primary">Gửi yêu cầu</button></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h3>Danh sách yêu cầu của bạn</h3>
+      <div id="sv_requests"></div>
+    </section>
+  `;
+  // populate selects
+  const GiaSu = tfDB.get('GiaSu');
+  const MonHoc = tfDB.get('MonHoc');
+  const GS_M = tfDB.get('GiaSu_MonHoc');
+
+  const selGs = document.getElementById('sv_gs');
+  GiaSu.forEach(g => selGs.insertAdjacentHTML('beforeend', `<option value="${g.MaGiaSu}">${g.HoTen}</option>`));
+
+  const selMon = document.getElementById('sv_mon');
+  MonHoc.forEach(m => selMon.insertAdjacentHTML('beforeend', `<option value="${m.MaMon}">${m.TenMon}</option>`));
+
+  document.getElementById('sv_send').addEventListener('click', ()=>{
+    const MaGiaSu = parseInt(document.getElementById('sv_gs').value || '0',10) || null;
+    const MaMon = parseInt(document.getElementById('sv_mon').value || '0',10);
+    if(!MaMon){ alert('Chọn môn học'); return; }
+    const GhiChu = document.getElementById('sv_note').value;
+    const SinhVien = tfDB.get('SinhVien');
+    const MaSinhVien = (SinhVien[0] && SinhVien[0].MaSinhVien) || 1;
+    const arr = tfDB.get('YeuCauHoc');
+    const id = tfNextId('YeuCau');
+    arr.push({ MaYeuCau:id, MaSinhVien, MaGiaSu, MaMon, NgayYeuCau:(new Date()).toISOString().split('T')[0], GhiChu, TrangThai:'cho_duyet' });
+    tfDB.set('YeuCauHoc', arr);
+    alert('Yêu cầu đã gửi.');
+    renderStudentRequests();
+  });
+
+  renderStudentRequests();
+}
+
+function renderStudentRequests(){
+  const arr = tfDB.get('YeuCauHoc');
+  const SinhVien = tfDB.get('SinhVien')[0];
+  const MonHoc = tfDB.get('MonHoc');
+  const GiaSu = tfDB.get('GiaSu');
+
+  const mine = arr.filter(x => x.MaSinhVien === (SinhVien && SinhVien.MaSinhVien));
+  const el = document.getElementById('sv_requests');
+  if(!el) return;
+  if(mine.length===0){ el.innerHTML = '<div class="muted">Bạn chưa có yêu cầu nào.</div>'; return; }
+  el.innerHTML = '<ul class="list">' + mine.map(m => {
+    const mon = MonHoc.find(mm=>mm.MaMon===m.MaMon)?.TenMon || 'N/A';
+    const gs = GiaSu.find(g=>g.MaGiaSu===m.MaGiaSu)?.HoTen || 'Chưa chọn';
+    return `<li>
+      <div><strong>Mã: ${m.MaYeuCau}</strong> — Môn: ${mon} — Gia sư: ${gs}</div>
+      <div class="muted">Ngày: ${m.NgayYeuCau} — Trạng thái: ${m.TrangThai}</div>
+      <div>Ghi chú: ${m.GhiChu}</div>
+    </li>`;
+  }).join('') + '</ul>';
+}
+
+/* ----- Tutor ----- */
+function renderTutor(){
+  // For demo, assume GiaSu có MaGiaSu = 1 is logged in
+  const MaGiaSu = 1;
+  const GiaSu = tfDB.get('GiaSu'); const profile = GiaSu.find(g=>g.MaGiaSu===MaGiaSu) || {};
+  main.innerHTML = `
+    <section class="card">
+      <h2>Gia sư - Hồ sơ</h2>
+      <div><strong>${profile.HoTen || 'Gia sư'}</strong> — ${profile.Email || ''}</div>
+      <div class="muted">${profile.TieuSu || ''}</div>
+    </section>
+
+    <section class="card">
+      <h3>Thêm môn dạy</h3>
+      <div class="row">
+        <select id="t_mon"></select>
+        <input id="t_hocphi" placeholder="Học phí (VND)"/>
+        <button id="t_add" class="primary">Thêm</button>
+      </div>
+      <div id="t_subjects" style="margin-top:8px;"></div>
+    </section>
+
+    <section class="card">
+      <h3>Thêm lịch rảnh</h3>
+      <div class="row">
+        <input type="date" id="t_date"/>
+        <input type="time" id="t_from"/>
+        <input type="time" id="t_to"/>
+        <button id="t_addcal" class="primary">Thêm lịch</button>
+      </div>
+      <div id="t_schedule" style="margin-top:8px;"></div>
+    </section>
+
+    <section class="card">
+      <h3>Yêu cầu chờ xử lý</h3>
+      <div id="t_requests"></div>
+    </section>
+  `;
+  // fill selects
+  const MonHoc = tfDB.get('MonHoc');
+  const sel = document.getElementById('t_mon');
+  MonHoc.forEach(m => sel.insertAdjacentHTML('beforeend', `<option value="${m.MaMon}">${m.TenMon}</option>`));
+
+  document.getElementById('t_add').addEventListener('click', ()=>{
+    const MaMon = parseInt(document.getElementById('t_mon').value,10);
+    const HocPhi = parseFloat(document.getElementById('t_hocphi').value || '0');
+    if(!MaMon || !HocPhi){ alert('Chọn môn & nhập học phí'); return; }
+    const arr = tfDB.get('GiaSu_MonHoc');
+    arr.push({ MaGiaSu:MaGiaSu, MaMon, HocPhi });
+    tfDB.set('GiaSu_MonHoc', arr);
+    alert('Đã thêm môn dạy.');
+    renderTutorSubjects();
+  });
+
+  document.getElementById('t_addcal').addEventListener('click', ()=>{
+    const Ngay = document.getElementById('t_date').value;
+    const GioBatDau = document.getElementById('t_from').value;
+    const GioKetThuc = document.getElementById('t_to').value;
+    if(!Ngay || !GioBatDau || !GioKetThuc){ alert('Nhập đủ ngày/giờ'); return; }
+    const arr = tfDB.get('LichHoc');
+    const id = tfNextId('LichRanh');
+    arr.push({ MaLichRanh:id, MaGiaSu, Ngay, GioBatDau, GioKetThuc });
+    tfDB.set('LichHoc', arr);
+    alert('Đã thêm lịch rảnh (lưu tạm vào LichHoc).');
+    renderTutorSchedule();
+  });
+
+  renderTutorSubjects();
+  renderTutorSchedule();
+  renderTutorRequests();
+}
+
+function renderTutorSubjects(){
+  const MaGiaSu = 1;
+  const monMap = tfDB.get('MonHoc');
+  const gm = tfDB.get('GiaSu_MonHoc').filter(x=>x.MaGiaSu===MaGiaSu);
+  const el = document.getElementById('t_subjects');
+  if(!el) return;
+  el.innerHTML = gm.length ? '<ul class="list">' + gm.map(x=>`<li>${monMap.find(m=>m.MaMon===x.MaMon)?.TenMon} — ${x.HocPhi?.toLocaleString()} VND</li>`).join('') + '</ul>' : '<div class="muted">Chưa có môn nào.</div>';
+}
+
+function renderTutorSchedule(){
+  const MaGiaSu = 1;
+  const arr = tfDB.get('LichHoc').filter(x=>x.MaGiaSu===MaGiaSu);
+  const el = document.getElementById('t_schedule');
+  if(!el) return;
+  el.innerHTML = arr.length ? '<ul class="list">' + arr.map(x=>`<li>${x.Ngay} ${x.GioBatDau}-${x.GioKetThuc}</li>`).join('') + '</ul>' : '<div class="muted">Chưa có lịch rảnh.</div>';
+}
+
+function renderTutorRequests(){
+  const MaGiaSu = 1;
+  const arr = tfDB.get('YeuCauHoc').filter(x=>x.MaGiaSu===MaGiaSu && x.TrangThai==='cho_duyet');
+  const SinhVien = tfDB.get('SinhVien');
+  const MonHoc = tfDB.get('MonHoc');
+  const el = document.getElementById('t_requests');
+  if(!el) return;
+  if(arr.length===0){ el.innerHTML = '<div class="muted">Không có yêu cầu mới.</div>'; return; }
+  el.innerHTML = '<ul class="list">' + arr.map(x=>`<li>
+    Mã:${x.MaYeuCau} — Sinh viên: ${SinhVien.find(s=>s.MaSinhVien===x.MaSinhVien)?.HoTen || 'SV'} — Môn: ${MonHoc.find(m=>m.MaMon===x.MaMon)?.TenMon}
+    <div class="row" style="margin-top:6px;">
+      <button class="primary" data-accept="${x.MaYeuCau}">Chấp nhận</button>
+      <button data-reject="${x.MaYeuCau}">Từ chối</button>
+    </div>
+  </li>`).join('') + '</ul>';
+
+  el.querySelectorAll('[data-accept]').forEach(b => b.addEventListener('click', e=>{
+    const id = parseInt(e.target.dataset.accept,10);
+    // update status
+    const arrAll = tfDB.get('YeuCauHoc').map(y => y.MaYeuCau === id ? { ...y, TrangThai:'chap_nhan' } : y);
+    tfDB.set('YeuCauHoc', arrAll);
+    // create a simple LichHoc entry
+    const yc = arrAll.find(y=>y.MaYeuCau===id);
+    const lich = tfDB.get('LichHoc');
+    const id2 = tfNextId('LichHoc');
+    lich.push({ MaLichHoc:id2, MaYeuCau:id, NgayHoc:yc.NgayYeuCau, GioBatDau:'18:00', GioKetThuc:'19:00', TrangThai:'dang_cho', HinhThucHoc:'offline', DiaDiem:'Phòng A' });
+    tfDB.set('LichHoc', lich);
+    alert('Đã chấp nhận yêu cầu & tạo lịch học mẫu.');
+    renderTutorRequests();
+  }));
+
+  el.querySelectorAll('[data-reject]').forEach(b => b.addEventListener('click', e=>{
+    const id = parseInt(e.target.dataset.reject,10);
+    const arrAll = tfDB.get('YeuCauHoc').map(y => y.MaYeuCau === id ? { ...y, TrangThai:'tu_choi' } : y);
+    tfDB.set('YeuCauHoc', arrAll);
+    alert('Đã từ chối yêu cầu.');
+    renderTutorRequests();
+  }));
+}
+
+/* ----- Admin ----- */
+function renderAdmin(){
+  const SinhVien = tfDB.get('SinhVien');
+  const GiaSu = tfDB.get('GiaSu');
+  const MonHoc = tfDB.get('MonHoc');
+  const YeuCau = tfDB.get('YeuCauHoc');
+  main.innerHTML = `
+    <section class="card">
+      <h2>Admin Dashboard</h2>
+      <div class="grid">
+        <div class="card"><h4>Sinh viên</h4><div id="adm_sv"></div></div>
+        <div class="card"><h4>Gia sư</h4><div id="adm_gs"></div></div>
+        <div class="card"><h4>Môn học</h4><div id="adm_mon"></div></div>
+      </div>
+    </section>
+    <section class="card">
+      <h3>Yêu cầu (tổng quan)</h3>
+      <div id="adm_req"></div>
+    </section>
+  `;
+  document.getElementById('adm_sv').innerHTML = SinhVien.length ? '<ul class="list">' + SinhVien.map(s=>`<li>${s.HoTen} - ${s.Email}</li>`).join('') + '</ul>' : '<div class="muted">Trống</div>';
+  document.getElementById('adm_gs').innerHTML = GiaSu.length ? '<ul class="list">' + GiaSu.map(g=>`<li>${g.HoTen} - ${g.Email}</li>`).join('') + '</ul>' : '<div class="muted">Trống</div>';
+  document.getElementById('adm_mon').innerHTML = MonHoc.length ? '<ul class="list">' + MonHoc.map(m=>`<li>${m.TenMon}</li>`).join('') + '</ul>' : '<div class="muted">Trống</div>';
+  document.getElementById('adm_req').innerHTML = YeuCau.length ? '<ul class="list">' + YeuCau.map(y=>`<li>Mã:${y.MaYeuCau} - Trạng thái: ${y.TrangThai}</li>`).join('') + '</ul>' : '<div class="muted">Không có yêu cầu</div>';
+}
+
+/* ----- Initialize ----- */
+setView('home');
+
+</script>
+</body>
+</html>
